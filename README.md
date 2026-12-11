@@ -6,11 +6,12 @@
 
 ## 特性亮点
 
-- **全系列四套模型支持**：
-  - `MiniMax-H3`：旗舰超高清视频大模型，原生 2K 输出，首尾帧过渡，多图参考。
-  - `MiniMax-H3-Max`：极速生成模型，支持参考视频（Reference Videos），支持 480P / 768P / 1080P。
-  - `MiniMax-H3-Regeneration`：成品升 2K 再生成模型，支持基于已有任务一键画质跃升。
-  - `MiniMax-H3-Context-IR`：多模态运镜与分镜增强模型，专用于视频生成提示词优化。
+- **全系列五套模型支持**：
+  - `MiniMax-H3`：旗舰高清。分辨率 2K（默认）或 768P，时长 4–15 秒，默认 5 秒。支持首尾帧、参考图、参考视频和参考音频。
+  - `MiniMax-H3-Lite`：草稿试拍。分辨率 768P（默认）或 480P，时长 4–15 秒。尾帧必须搭配首帧。没有首帧时不能传 `adaptive` 或 `auto`。
+  - `MiniMax-H3-Max`：480P、768P（默认）、1080P，时长 5–15 秒。1080P 不能传 watermark。
+  - `MiniMax-H3-Regeneration`：把本账号 MiniMax-H3 的 768P 成功任务升到 2K。只传 `source_task_id`。
+  - `MiniMax-H3-Context-IR`：只优化分镜和运镜提示词，不生成视频。纯文本画幅默认 16:9，不能传 `adaptive`。
 - **独家智能运镜联动 (`--enhance-prompt`)**：一键先调用 Context-IR 扩写镜头语言，再提交生成视频。
 - **零依赖单脚本**：纯原生 Node.js 实现，无外部 npm 依赖，开箱即用。
 - **断点与重试支持**：支持 `--task-id` 查询并补下已有视频，无需重复扣费生成。
@@ -63,7 +64,7 @@ mkdir -Force "$env:USERPROFILE\.nange-ai" | Out-Null; '{"api_key":"your-api-key-
 node scripts/generate.js \
   --prompt "An astronaut walking in a neon cyberpunk city at night, cinematic 8k, rainy street reflections" \
   --resolution 2k \
-  --duration 6 \
+  --duration 5 \
   --aspect-ratio 16:9 \
   --out ./cyberpunk.mp4
 ```
@@ -76,7 +77,7 @@ node scripts/generate.js \
   --prompt "A warrior drawing a sword smoothly, cinematic movement" \
   --first-frame "./start.jpg" \
   --last-frame "./end.jpg" \
-  --duration 6 \
+  --duration 5 \
   --out ./warrior.mp4
 ```
 
@@ -122,17 +123,18 @@ node scripts/generate.js \
 
 | 参数 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `--prompt` | (必填) | 视频场景描述，或 Context-IR 待优化文本 |
-| `--model` | `MiniMax-H3` | 模型名称：`MiniMax-H3`, `MiniMax-H3-Max`, `MiniMax-H3-Regeneration`, `MiniMax-H3-Context-IR` |
-| `--resolution`| `2k` (H3) / `768p` (Max) | 分辨率：`2k`, `768p`, `1080p`, `480p`（根据模型支持） |
-| `--duration` | `6` | 视频时长（秒），支持 4-15s（H3-Max 不支持 4s） |
-| `--aspect-ratio`| `16:9` | 画幅比例：`16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9` |
-| `--first-frame`| - | 首帧参考图（支持本地图片路径，或 `http://`、`https://`、`asset://` 直链） |
-| `--last-frame` | - | 尾帧参考图（支持本地图片路径，或 `http://`、`https://`、`asset://` 直链） |
-| `--image` | - | 多图参考图片（支持本地图片路径，或 `http://`、`https://`、`asset://` 直链，可多次传递，最多 9 张） |
-| `--ref-video` | - | 参考视频 URL（`MiniMax-H3-Max` 支持，支持 http/https/asset，最多 3 段） |
-| `--source-task-id`| - | 原任务 ID（`MiniMax-H3-Regeneration` 必传） |
-| `--watermark` | `true` | 是否携带水印（1080P 分辨率强制不支持加水印） |
+| `--prompt` | 除 Regeneration 外必填 | 视频场景描述，或 Context-IR 待优化文本。最长 7000 字符 |
+| `--model` | `MiniMax-H3` | `MiniMax-H3`、`MiniMax-H3-Lite`、`MiniMax-H3-Max`、`MiniMax-H3-Regeneration`、`MiniMax-H3-Context-IR`。1080P 自动选 Max，480P 自动选 Lite |
+| `--resolution`| H3 为 `2k`，Lite / Max 为 `768p` | H3：`2k`、`768p`。Lite：`768p`、`480p`。Max：`768p`、`480p`、`1080p` |
+| `--duration` | `5` | H3 / Lite 为 4–15 秒，Max 为 5–15 秒 |
+| `--aspect-ratio`| 不传 | `16:9`、`9:16`、`1:1`、`4:3`、`3:4`、`21:9`。不传则不写入请求 |
+| `--first-frame`| - | 首帧图。本地图片会上传为 24 小时临时链接 |
+| `--last-frame` | - | 尾帧图。Lite 使用尾帧时必须同时提供首帧 |
+| `--image` | - | 参考图，可多次传递，提交为 `image_urls` |
+| `--ref-video` | - | 参考视频，可多次传递，提交为 `video_urls`。H3、Lite、Max 都支持 |
+| `--ref-audio` | - | 参考音频，可多次传递，提交为 `audio_urls`。不要只传音频 |
+| `--source-task-id`| - | Regeneration 必传。来源必须是本账号 MiniMax-H3 的 768P 成功任务 |
+| `--watermark` | 不传（关闭） | 只有显式传入才提交。Max 的 1080P 不能传这个字段 |
 | `--enhance-prompt`| `false`| 开启后先调用 Context-IR 扩写分镜与运镜，再生成视频 |
 | `--task-id` | - | 已有任务 ID，跳过生成直接查询并下载 |
 | `--out` | `./output.mp4` | 输出文件路径 |
@@ -140,11 +142,8 @@ node scripts/generate.js \
 
 ### 素材格式与规范说明
 
-- **接口支持协议**：视频生成模型仅接收 `http://`、`https://` 或 `asset://` 格式的媒体直链，**不支持直接传入 Base64 编码（严禁拼接 Data URI）**。
-- **本地图片支持（24 小时自动删除）**：
-  - 本工具支持直接传入本地图片路径（如 `--first-frame ./start.jpg`）。
-  - **自动托管与销毁**：传入本地图片时，系统会自动生成供模型读取的临时访问链接；所有临时素材将在 **24 小时后自动过期并彻底删除**，不占用长期空间，确保素材安全。
-  - **支持格式与大小**：支持 JPG, PNG, WebP, GIF 格式，单张图片不超过 20MB。
+- **提交方式**：图片、视频、音频使用 `http://`、`https://` 或 `asset://` 链接。本工具不发送 Base64；本地图片会先上传成 24 小时临时链接。
+- **本地图片**：支持 JPG、PNG、WebP、GIF、BMP，单张不超过 20MB。临时链接到期后自动删除。
 - **配置方式**：
   - 在 `~/.nange-ai/video-config.json` 中配置您的 API Key 即可使用：
     ```json

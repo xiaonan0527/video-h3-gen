@@ -1,6 +1,6 @@
 ---
 name: video-h3-gen
-description: 使用 Nange AI MiniMax H3 系列大模型生成电影级视频。支持 MiniMax-H3（2K/768P 旗舰高清，首尾帧过渡，图生视频）、MiniMax-H3-Max（极速版，支持参考视频）、MiniMax-H3-Regeneration（768P 升级 2K 再生成）以及 MiniMax-H3-Context-IR（分镜运镜智能增强）。当用户提到"生成视频"、"做个视频"、"文生视频"、"图生视频"、"首尾帧生视频"、"minimax 视频"、"H3 视频"、"视频运镜优化"等需求时触发此技能。首次使用引导配置 API Key，后续全自动执行。
+description: 使用 Nange AI MiniMax H3 系列大模型生成电影级视频。支持 MiniMax-H3（2K/768P 旗舰高清，首尾帧与多模态参考）、MiniMax-H3-Lite（480P/768P 草稿试拍）、MiniMax-H3-Max（480P/768P/1080P）、MiniMax-H3-Regeneration（H3 的 768P 成功任务升 2K）以及 MiniMax-H3-Context-IR（分镜运镜提示词增强，不生成视频）。当用户提到"生成视频"、"做个视频"、"文生视频"、"图生视频"、"首尾帧生视频"、"minimax 视频"、"H3 视频"、"视频运镜优化"等需求时触发此技能。首次使用引导配置 API Key，后续全自动执行。
 ---
 
 # MiniMax H3 电影级视频生成与运镜工坊
@@ -55,16 +55,14 @@ MiniMax H3 系列模型具备顶级的物理模拟与光影渲染力。为了得
   - `Anamorphic lens flare, 35mm film grain, 24fps motion blur`
 
 ### 2. 首尾帧与参考素材规范（重要）
-MiniMax 视频生成接口对素材链接有严格的格式要求：
-- **仅支持有效公网链接**：`http://`、`https://` 或 `asset://`。
-- **严禁 Base64**：接口明确不接收 Base64 Data URI。
-- **本地图片支持（24 小时自动删除）**：
-  - 支持直接在命令行传入本地图片路径（如 `--first-frame ./start.jpg`）；
-  - 传入本地图片时，系统会自动生成供模型读取的临时访问链接；
-  - **自动销毁**：上传的临时素材有效期为 **24 小时**，到期后自动失效并彻底删除，不保留长期副本，保障素材安全。
-- **支持格式与限制**：
-  - 图片格式：JPG, PNG, WebP, GIF（单张图片不超过 20MB）；
-  - 参考视频与音频：`--ref-video` 与 `--ref-audio` 仅接受公网可直接访问的 `http://`、`https://` 或 `asset://` 链接。
+本工具按网关字段提交素材：
+- 图片、视频、音频使用 `http://`、`https://` 或 `asset://` 链接。
+- 不发送 Base64。传入本地图片时，先上传成 24 小时临时链接，到期后自动删除。
+- 本地图片格式：JPG、PNG、WebP、GIF、BMP，单张不超过 20MB。
+- `--first-frame` / `--last-frame` 提交为 `first_frame_image` / `last_frame_image`。
+- `--image`、`--ref-video`、`--ref-audio` 分别提交为 `image_urls`、`video_urls`、`audio_urls`。
+- H3、Lite、Max 都支持参考视频和参考音频。不要只传音频。
+- Lite 使用尾帧时必须同时提供首帧。Lite 在没有首帧时不能传 `adaptive` 或 `auto`。
 
 若用户提供了**起始图**与**结束图**：
 - prompt 重点描述**“从起始状态到终点状态的变化过程与中间动作”**；
@@ -78,12 +76,14 @@ MiniMax 视频生成接口对素材链接有严格的格式要求：
 
 | 用户需求场景 | 推荐模型 | 核心参数配置 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **常规高品质文生视频 / 图生视频** | `MiniMax-H3` | `--resolution 2k --duration 6` | 旗舰画质，默认 2K 输出 |
-| **想要更详细、专业的分镜，或描述较简单** | `MiniMax-H3` | `--enhance-prompt --duration 10` | 自动联动 Context-IR 扩写运镜后再出片 |
-| **用户提供了首尾帧两张图片** | `MiniMax-H3` | `--first-frame <图1> --last-frame <图2>` | 首尾帧自然插值过渡 |
-| **追求出片速度、参考视频驱动，或需要 1080P/480P** | `MiniMax-H3-Max` | `--model MiniMax-H3-Max --resolution 768p` | 极速响应，支持 reference_videos |
-| **用户已有 768P 视频任务，希望提升到 2K** | `MiniMax-H3-Regeneration` | `--source-task-id <task_id>` | 必须传入原任务 ID，输出 2K |
-| **用户只需要优化/扩写分镜提示词（不生成视频）** | `MiniMax-H3-Context-IR` | `--model MiniMax-H3-Context-IR --prompt "..."` | 输出优化文本，不产生视频耗时 |
+| **常规高品质文生视频 / 图生视频** | `MiniMax-H3` | 不传分辨率和时长 | 默认 2K、5 秒。需要 768P 时再传 `--resolution 768p` |
+| **想要更详细的分镜，或描述较简单** | `MiniMax-H3` | `--enhance-prompt` | 先用 Context-IR 扩写运镜，再出片 |
+| **用户提供了首尾帧两张图片** | `MiniMax-H3` | `--first-frame <图1> --last-frame <图2>` | 首尾帧过渡。H3 可以只传尾帧 |
+| **草稿试拍，或需要 480P** | `MiniMax-H3-Lite` | `--model MiniMax-H3-Lite` | 默认 768P、5 秒。只传 `--resolution 480p` 也会自动选 Lite。尾帧必须搭配首帧 |
+| **需要 1080P** | `MiniMax-H3-Max` | `--resolution 1080p` | 会自动选 Max。默认 768P，时长 5–15 秒。1080P 不能传 watermark |
+| **参考视频或参考音频** | 保持当前模型 | `--ref-video <url>` / `--ref-audio <url>` | 不因此改选 Max。H3、Lite、Max 都支持 |
+| **已有 MiniMax-H3 的 768P 成功任务，要升到 2K** | `MiniMax-H3-Regeneration` | `--source-task-id <task_id>` | 只传原任务 ID。Lite 任务不能作为来源 |
+| **只优化分镜提示词，不生成视频** | `MiniMax-H3-Context-IR` | `--model MiniMax-H3-Context-IR --prompt "..."` | 结果是提示词文本。纯文本不能传 `adaptive` |
 
 ---
 
@@ -94,7 +94,7 @@ MiniMax 视频生成接口对素材链接有严格的格式要求：
 node "$SKILL_DIR/scripts/generate.js" \
   --prompt "An astronaut walking in a neon cyberpunk city at night, rain slicked streets, cinematic reflections, 8k" \
   --resolution 2k \
-  --duration 6 \
+  --duration 5 \
   --aspect-ratio 16:9 \
   --out "./cyberpunk.mp4"
 
@@ -103,8 +103,15 @@ node "$SKILL_DIR/scripts/generate.js" \
   --prompt "A warrior drawing a glowing sword, transition from resting to battle stance" \
   --first-frame "./start.jpg" \
   --last-frame "./end.jpg" \
-  --duration 6 \
+  --duration 5 \
   --out "./sword.mp4"
+
+# 2b. 草稿试拍（Lite，默认 768P、5 秒；480P 会自动选 Lite）
+node "$SKILL_DIR/scripts/generate.js" \
+  --model MiniMax-H3-Lite \
+  --prompt "A paper boat crossing a rainy puddle, soft daylight" \
+  --resolution 480p \
+  --out "./draft.mp4"
 
 # 3. 智能运镜联动（先扩写分镜再生成视频）
 node "$SKILL_DIR/scripts/generate.js" \

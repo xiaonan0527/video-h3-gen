@@ -3,10 +3,11 @@
  * MiniMax H3 视频生成与运镜提示词优化 CLI 脚本
  *
  * 功能特性：
- * 1. 支持 MiniMax-H3（2K/768P 旗舰高清，首尾帧/多图生视频）
- * 2. 支持 MiniMax-H3-Max（480P/768P/1080P 极速生成，支持参考视频）
- * 3. 支持 MiniMax-H3-Regeneration（768P -> 2K 升级画质再生成）
- * 4. 支持 MiniMax-H3-Context-IR（纯文本多模态分镜与运镜提示词增强）
+ * 1. 支持 MiniMax-H3（2K/768P 旗舰高清，首尾帧与多模态参考）
+ * 2. 支持 MiniMax-H3-Lite（480P/768P 草稿试拍，时长 4-15 秒）
+ * 3. 支持 MiniMax-H3-Max（480P/768P/1080P，时长 5-15 秒）
+ * 4. 支持 MiniMax-H3-Regeneration（H3 的 768P 成品升 2K）
+ * 5. 支持 MiniMax-H3-Context-IR（分镜运镜提示词增强，不生成视频）
  * 5. 独家联动开关 --enhance-prompt：先自动调用 Context-IR 扩写分镜，再提交生成视频
  * 6. 支持 --task-id 直接查询与流式断点下载已有任务结果
  * 7. 纯原生 Node.js 实现，零外部依赖，跨平台兼容
@@ -24,11 +25,12 @@ const COMMON_CONFIG_PATH = path.join(os.homedir(), '.nange-ai', 'config.json');
 const BASE_URL = 'https://api.nange-ai.com/video/v1';
 
 const MODEL_H3 = 'MiniMax-H3';
+const MODEL_H3_LITE = 'MiniMax-H3-Lite';
 const MODEL_H3_MAX = 'MiniMax-H3-Max';
 const MODEL_H3_REGEN = 'MiniMax-H3-Regeneration';
 const MODEL_H3_CONTEXT_IR = 'MiniMax-H3-Context-IR';
 
-const VALID_MODELS = [MODEL_H3, MODEL_H3_MAX, MODEL_H3_REGEN, MODEL_H3_CONTEXT_IR];
+const VALID_MODELS = [MODEL_H3, MODEL_H3_LITE, MODEL_H3_MAX, MODEL_H3_REGEN, MODEL_H3_CONTEXT_IR];
 const MIME_TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -214,19 +216,18 @@ async function uploadLocalImageViaGateway(filePath, apiKey) {
  * 解析并校验媒体参数
  * 1. 接收 http://, https://, asset:// 协议的公网链接
  * 2. 接收本地图片路径（自动上传并获取 24 小时有效临时链接）
- * 3. 严禁使用 Base64 Data URI
+ * 3. 不发送 Base64。本地图片先上传，换成 24 小时临时链接
  */
 async function resolveMediaArg(arg, label, apiKey) {
   if (!arg) return null;
   const trimmed = arg.trim();
 
-  // 1. 严格拦截 Base64 Data URI
   if (trimmed.startsWith('data:')) {
     console.error(`\n======================================================`);
     console.error(`[参数错误] ${label || '素材'}不能使用 Base64 Data URI！`);
     console.error(`======================================================`);
-    console.error(`MiniMax 视频生成接口不支持在请求中直接传入 Base64 媒体数据。`);
-    console.error(`媒体参数必须是可直接访问的公开链接 (http://, https:// 或 asset://)。\n`);
+    console.error(`请改用本地图片路径，或 http://、https://、asset:// 链接。`);
+    console.error(`本地图片会上传为 24 小时临时链接后再提交。\n`);
     process.exit(1);
   }
 
@@ -414,6 +415,10 @@ async function optimizePromptWithContextIR(apiKey, rawPrompt, duration, aspectRa
     duration: duration > 0 ? duration : 5,
     aspect_ratio: aspectRatio || '16:9',
   };
+  if (String(body.aspect_ratio).toLowerCase() === 'adaptive') {
+    console.error(`错误：${MODEL_H3_CONTEXT_IR} 纯文本不能使用 adaptive 画幅`);
+    process.exit(1);
+  }
   const taskID = await submitTask(apiKey, body);
   process.stderr.write(`[Context-IR] 任务已提交: ${taskID}，等待优化结果...\n`);
   const res = await pollTask(apiKey, taskID, 2000);
@@ -486,7 +491,7 @@ MiniMax H3 视频生成与运镜优化工具
   node generate.js [选项]
 
 常规提交视频任务:
-  node generate.js --prompt "赛博朋克夜景，宇航员漫步在霓虹街道上" --duration 6 --resolution 768p
+  node generate.js --prompt "赛博朋克夜景，宇航员漫步在霓虹街道上" --resolution 768p
 
 首尾帧插值生视频 (支持直接传入本地图片，或 HTTP/HTTPS 链接):
   node generate.js --prompt "镜头平滑推移过渡" --first-frame ./start.jpg --last-frame ./end.jpg
@@ -505,17 +510,17 @@ MiniMax H3 视频生成与运镜优化工具
 
 选项列表:
   --prompt <text>          视频场景描述或待优化的提示词 (最长 7000 字符)
-  --model <name>           模型名称: MiniMax-H3 (默认) | MiniMax-H3-Max | MiniMax-H3-Regeneration | MiniMax-H3-Context-IR
-  --resolution <res>       视频分辨率: 2k (默认) | 768p | 1080p | 480p (视模型支持而定)
-  --duration <sec>         生成时长: 6s (默认) (H3 支持 4-15s, H3-Max 支持 5-15s 不支持 4s)
-  --aspect-ratio <ratio>   画幅比例: 16:9 (默认) | 9:16 | 1:1 | 4:3 | 3:4 | 21:9
-  --first-frame <path/url> 首帧参考图 (支持本地图片路径或 http/https/asset 直链，24h 自动删除)
-  --last-frame <path/url>  尾帧参考图 (支持本地图片路径或 http/https/asset 直链，24h 自动删除)
-  --image <path/url>       多图参考图 (支持本地图片路径或 http/https/asset 直链，可多次传递，最多 9 张)
-  --ref-video <url>        参考视频 URL (支持 http/https/asset 链接，最多 3 段)
-  --ref-audio <url>        参考音频 URL (支持 http/https/asset 链接，最多 3 段)
-  --source-task-id <id>    溯源任务 ID (MiniMax-H3-Regeneration 必传)
-  --watermark <bool>       是否携带水印 (默认 true, 1080P 下不支持加水印)
+  --model <name>           MiniMax-H3 (默认) | MiniMax-H3-Lite | MiniMax-H3-Max | MiniMax-H3-Regeneration | MiniMax-H3-Context-IR
+  --resolution <res>       H3: 2k (默认) 或 768p；Lite: 768p (默认) 或 480p；Max: 768p (默认)、480p、1080p
+  --duration <sec>         默认 5 秒。H3 / Lite 为 4-15 秒，Max 为 5-15 秒
+  --aspect-ratio <ratio>   16:9 | 9:16 | 1:1 | 4:3 | 3:4 | 21:9。不传则不写入请求
+  --first-frame <path/url> 首帧图。本地图片会上传为 24 小时临时链接
+  --last-frame <path/url>  尾帧图。Lite 使用尾帧时必须同时提供首帧
+  --image <path/url>       参考图，可多次传递，提交为 image_urls
+  --ref-video <url>        参考视频链接，可多次传递。H3、Lite、Max 都支持，提交为 video_urls
+  --ref-audio <url>        参考音频链接，可多次传递，提交为 audio_urls。不要只传音频
+  --source-task-id <id>    原任务 ID。Regeneration 必传，且必须是本账号 MiniMax-H3 的 768P 成功任务
+  --watermark <bool>       是否加水印。默认不传，即关闭。Max 的 1080P 不能传这个字段
   --enhance-prompt         智能联动: 先调用 Context-IR 扩写分镜与运镜，再生成视频
   --task-id <id>           查询并下载已有任务，跳过提交
   --out <path>             输出文件路径 (视频默认 ./output.mp4, 提示词默认控制台输出)
@@ -563,10 +568,13 @@ async function main() {
   let targetModel = opts.model ? opts.model.trim() : '';
 
   if (!targetModel) {
+    const requestedResolution = opts.resolution ? opts.resolution.toUpperCase() : '';
     if (opts.sourceTaskId) {
       targetModel = MODEL_H3_REGEN;
-    } else if (opts.refVideos.length > 0 || (opts.resolution && opts.resolution.toUpperCase() === '1080P') || (opts.resolution && opts.resolution.toUpperCase() === '480P')) {
+    } else if (requestedResolution === '1080P') {
       targetModel = MODEL_H3_MAX;
+    } else if (requestedResolution === '480P' || requestedResolution === '480') {
+      targetModel = MODEL_H3_LITE;
     } else {
       targetModel = MODEL_H3;
     }
@@ -584,6 +592,10 @@ async function main() {
   if (!opts.prompt && targetModel !== MODEL_H3_REGEN) {
     console.error('错误：必须提供 --prompt 视频生成描述提示词');
     printUsage();
+    process.exit(1);
+  }
+  if (opts.prompt && Array.from(opts.prompt).length > 7000) {
+    console.error('错误：prompt 最长 7000 字符');
     process.exit(1);
   }
 
@@ -604,7 +616,17 @@ async function main() {
 
   // 针对 Context-IR 模型的特化执行
   if (targetModel === MODEL_H3_CONTEXT_IR) {
-    requestBody.aspect_ratio = opts.aspectRatio || '16:9';
+    const contextRatio = (opts.aspectRatio || '').trim();
+    const hasContextImage = Boolean(opts.firstFrame || opts.lastFrame || (opts.images && opts.images.length));
+    if (!hasContextImage && contextRatio.toLowerCase() === 'adaptive') {
+      console.error(`错误：${MODEL_H3_CONTEXT_IR} 纯文本不能使用 adaptive 画幅`);
+      process.exit(1);
+    }
+    requestBody.aspect_ratio = contextRatio || '16:9';
+    if (opts.duration > 0 && (opts.duration < 4 || opts.duration > 15)) {
+      console.error(`错误：${MODEL_H3_CONTEXT_IR} 的 duration 须为 4-15 秒`);
+      process.exit(1);
+    }
     requestBody.duration = opts.duration > 0 ? opts.duration : 5;
     if (opts.firstFrame) requestBody.first_frame_image = await resolveMediaArg(opts.firstFrame, '首帧图片', apiKey);
     if (opts.lastFrame) requestBody.last_frame_image = await resolveMediaArg(opts.lastFrame, '尾帧图片', apiKey);
@@ -657,31 +679,57 @@ async function main() {
     if (opts.duration > 0) {
       requestBody.duration = opts.duration;
     } else {
-      requestBody.duration = 6;
+      requestBody.duration = 5;
     }
 
     // 校验各模型限制
     if (targetModel === MODEL_H3_MAX) {
-      if (requestBody.duration === 4) {
-        console.error(`错误：${MODEL_H3_MAX} 不支持 4 秒时长，支持范围为 5-15 秒`);
+      if (requestBody.duration < 5 || requestBody.duration > 15) {
+        console.error(`错误：${MODEL_H3_MAX} 时长须为 5-15 秒`);
         process.exit(1);
       }
-      if (requestBody.resolution === '2K') {
-        console.error(`错误：${MODEL_H3_MAX} 不支持 2K 分辨率，支持: 480P, 768P, 1080P`);
+      if (!['480P', '768P', '1080P'].includes(requestBody.resolution)) {
+        console.error(`错误：${MODEL_H3_MAX} 仅支持 480P、768P、1080P`);
         process.exit(1);
       }
       if (requestBody.resolution === '1080P') {
-        if (opts.watermark === true) {
-          console.error(`错误：${MODEL_H3_MAX} 在 1080P 分辨率下不支持加水印`);
+        if (opts.watermark !== undefined) {
+          console.error(`错误：${MODEL_H3_MAX} 在 1080P 下不能传 watermark`);
           process.exit(1);
         }
-        // 1080P 下完全不传递 watermark 字段，避免上游报 400
       } else if (opts.watermark !== undefined) {
         requestBody.watermark = opts.watermark;
       }
     } else if (targetModel === MODEL_H3) {
+      if (requestBody.duration < 4 || requestBody.duration > 15) {
+        console.error(`错误：${MODEL_H3} 时长须为 4-15 秒`);
+        process.exit(1);
+      }
       if (requestBody.resolution !== '2K' && requestBody.resolution !== '768P') {
-        console.error(`错误：${MODEL_H3} 仅支持 2K 或 768P 分辨率`);
+        console.error(`错误：${MODEL_H3} 仅支持 2K 或 768P`);
+        process.exit(1);
+      }
+      if (opts.watermark !== undefined) {
+        requestBody.watermark = opts.watermark;
+      }
+    } else if (targetModel === MODEL_H3_LITE) {
+      if (requestBody.resolution === '480') requestBody.resolution = '480P';
+      if (requestBody.resolution === '768') requestBody.resolution = '768P';
+      if (requestBody.resolution !== '480P' && requestBody.resolution !== '768P') {
+        console.error(`错误：${MODEL_H3_LITE} 仅支持 480P 或 768P`);
+        process.exit(1);
+      }
+      if (requestBody.duration < 4 || requestBody.duration > 15) {
+        console.error(`错误：${MODEL_H3_LITE} 时长须为 4-15 秒`);
+        process.exit(1);
+      }
+      if (opts.lastFrame && !opts.firstFrame) {
+        console.error(`错误：${MODEL_H3_LITE} 使用尾帧时必须同时提供首帧`);
+        process.exit(1);
+      }
+      const liteRatio = String(requestBody.aspect_ratio || '').toLowerCase();
+      if (!opts.firstFrame && (liteRatio === 'adaptive' || liteRatio === 'auto')) {
+        console.error(`错误：${MODEL_H3_LITE} 文生或参考生视频不能传 adaptive 或 auto`);
         process.exit(1);
       }
       if (opts.watermark !== undefined) {
